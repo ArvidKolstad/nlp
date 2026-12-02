@@ -4,19 +4,11 @@ import json
 import os
 import random
 import time
-from importlib import import_module
 
 import torch
 from accelerate.utils import extract_model_from_parallel
-from datasets import load_dataset
-from transformers import (
-    AutoModelForCausalLM,
-    AutoTokenizer,
-    TrainingArguments,
-    set_seed,
-)
-
 from data_utils import build_prompt, create_data_collator, tokenize_helper
+from datasets import load_dataset
 from dpo import (
     CANDIDATES_PER_PROMPT,
     DPO_BETA,
@@ -26,6 +18,12 @@ from dpo import (
 )
 from dpo_training import train_dpo_model
 from lora import make_lora_model, save_lora_adapter
+from transformers import (
+    AutoModelForCausalLM,
+    AutoTokenizer,
+    TrainingArguments,
+    set_seed,
+)
 from utils import (
     compare_models_on_examples,
     create_stratification_label,
@@ -54,17 +52,25 @@ DEFAULT_NUM_DPO_EPOCHS = 1
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Compare pretrained, SFT, and DPO models on Alpaca.")
+    parser = argparse.ArgumentParser(
+        description="Compare pretrained, SFT, and DPO models on Alpaca."
+    )
     parser.add_argument("--output-dir", default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--dataset-dir", default=DEFAULT_DATASET_DIR)
     parser.add_argument("--model-path", default=DEFAULT_MODEL_NAME_OR_PATH)
     parser.add_argument("--num-epochs", type=int, default=DEFAULT_NUM_EPOCHS)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
-    parser.add_argument("--max-train-samples", type=int, default=DEFAULT_MAX_TRAIN_SAMPLES)
-    parser.add_argument("--max-test-samples", type=int, default=DEFAULT_MAX_TEST_SAMPLES)
+    parser.add_argument(
+        "--max-train-samples", type=int, default=DEFAULT_MAX_TRAIN_SAMPLES
+    )
+    parser.add_argument(
+        "--max-test-samples", type=int, default=DEFAULT_MAX_TEST_SAMPLES
+    )
     parser.add_argument("--max-length", type=int, default=DEFAULT_MAX_LENGTH)
     parser.add_argument("--max-new-tokens", type=int, default=DEFAULT_MAX_NEW_TOKENS)
-    parser.add_argument("--max-preference-samples", type=int, default=DEFAULT_MAX_PREFERENCE_SAMPLES)
+    parser.add_argument(
+        "--max-preference-samples", type=int, default=DEFAULT_MAX_PREFERENCE_SAMPLES
+    )
     parser.add_argument("--num-dpo-epochs", type=int, default=DEFAULT_NUM_DPO_EPOCHS)
     default_device = "cpu"
     if torch.cuda.is_available():
@@ -105,6 +111,7 @@ Write a response that appropriately completes the request.
 
 
 def main():
+
     args = parse_args()
 
     os.environ["TOKENIZERS_PARALLELISM"] = "false"
@@ -157,7 +164,10 @@ def main():
 
     ds_sft = ds.map(
         build_prompt,
-        fn_kwargs={"prompt_no_input": PROMPT_NO_INPUT, "prompt_with_input": PROMPT_WITH_INPUT},
+        fn_kwargs={
+            "prompt_no_input": PROMPT_NO_INPUT,
+            "prompt_with_input": PROMPT_WITH_INPUT,
+        },
         load_from_cache_file=False,
     )
 
@@ -189,9 +199,7 @@ def main():
                 keep_indices.append(index)
 
         if not keep_indices:
-            raise ValueError(
-                f"No usable examples remain in the {split} split."
-            )
+            raise ValueError(f"No usable examples remain in the {split} split.")
 
         # Keep tokenized examples and their original texts aligned.
         tokenized_ds_sft[split] = tokenized_ds_sft[split].select(keep_indices)
@@ -223,12 +231,14 @@ def main():
     bertscore_examples = []
     for example_id in example_ids:
         example = held_out[example_id]
-        bertscore_examples.append({
-            "example_id": example_id,
-            "instruction": example["instruction"],
-            "input": example.get("input") or "",
-            "reference": example["output"],
-        })
+        bertscore_examples.append(
+            {
+                "example_id": example_id,
+                "instruction": example["instruction"],
+                "input": example.get("input") or "",
+                "reference": example["output"],
+            }
+        )
 
     # Create the data collator.
     data_collator = create_data_collator(tokenizer)
@@ -250,7 +260,6 @@ def main():
             "input": "The screen is sharp and the battery lasts all day, but the keyboard is uncomfortable and the hinge broke.",
             "expected": "mixed",
         },
-
         # Extraction: automatically checked.
         {
             "instruction": "Extract the revised meeting date. Return only the date exactly as written.",
@@ -267,7 +276,6 @@ def main():
             "input": "The cancelled order was AB-204. Its replacement is ZX-417. The customer account is C-90.",
             "expected": "ZX-417",
         },
-
         # Summarization: reviewed using the provided criteria.
         {
             "instruction": "Summarize this announcement in one sentence.",
@@ -284,7 +292,6 @@ def main():
             "input": "From Monday, route 12 will run every 15 minutes on weekdays instead of every 10 minutes. A new weekend service runs from 8 am to 6 pm. Fares stay the same.",
             "rubric": "One sentence; preserves weekday frequency, weekend hours, and unchanged fares; adds no false facts.",
         },
-
         # Rewriting: reviewed using the provided criteria.
         {
             "instruction": "Rewrite this politely and formally using exactly two sentences. Preserve the facts and request.",
@@ -302,7 +309,6 @@ def main():
             "rubric": "One sentence; simple wording; preserves postponement because heavy rain made the path unsafe.",
         },
     ]
-
 
     small_evaluation_results = []
     evaluation_path = os.path.join(args.output_dir, "small_evaluation.json")
@@ -324,12 +330,14 @@ def main():
             torch.cuda.empty_cache()
 
     def collect_answers(model, name):
-        small_evaluation_results.extend(compare_models_on_examples(
-            test_cases=test_cases,
-            models_dict={name: model},
-            tokenizer=tokenizer,
-            **generation_kwargs,
-        ))
+        small_evaluation_results.extend(
+            compare_models_on_examples(
+                test_cases=test_cases,
+                models_dict={name: model},
+                tokenizer=tokenizer,
+                **generation_kwargs,
+            )
+        )
         with open(evaluation_path, "w", encoding="utf-8") as f:
             json.dump(small_evaluation_results, f, indent=2, ensure_ascii=False)
         bertscore_answers[name] = generate_bertscore_answers(
@@ -365,7 +373,9 @@ def main():
         return model, loss, elapsed
 
     print("\nEvaluating pretrained model")
-    pretrained_model = AutoModelForCausalLM.from_pretrained(args.model_path).to(args.device)
+    pretrained_model = AutoModelForCausalLM.from_pretrained(args.model_path).to(
+        args.device
+    )
     pretrained_model, pretrained_eval_loss, pretrained_eval_time = evaluate_model(
         pretrained_model, "pretrained", "Pretrained"
     )
@@ -396,7 +406,9 @@ def main():
     baseline_trainable_params = num_trainable_parameters(base_model)
     print(f"Full SFT trainable params: {baseline_trainable_params}")
 
-    baseline_trainer = make_trainer(base_model, baseline_training_args, tokenized_ds_sft, data_collator)
+    baseline_trainer = make_trainer(
+        base_model, baseline_training_args, tokenized_ds_sft, data_collator
+    )
 
     if use_cuda:
         torch.cuda.synchronize(args.device)
@@ -407,7 +419,9 @@ def main():
     baseline_train_time = time.perf_counter() - t0
 
     # Save model
-    baseline_model_dir = os.path.join(args.output_dir, "trainer_sft_baseline", "finetuned_sft_baseline.model")
+    baseline_model_dir = os.path.join(
+        args.output_dir, "trainer_sft_baseline", "finetuned_sft_baseline.model"
+    )
     baseline_trainer.save_model(baseline_model_dir)
     tokenizer.save_pretrained(baseline_model_dir)
 
@@ -452,25 +466,34 @@ def main():
     print("\nBuilding preference pairs")
     set_seed(args.seed)
     candidate_examples = sample_preference_candidates(
-        lora_model, tokenizer, ds_sft["train"], args.max_preference_samples,
-        args.seed, **generation_kwargs,
+        lora_model,
+        tokenizer,
+        ds_sft["train"],
+        args.max_preference_samples,
+        args.seed,
+        **generation_kwargs,
     )
     preference_pairs = build_preference_pairs(candidate_examples)
     preference_path = os.path.join(args.output_dir, "dpo_preferences.json")
     with open(preference_path, "w", encoding="utf-8") as f:
-        json.dump({
-            "seed": args.seed,
-            "generation": {
-                **generation_settings,
-                "temperature": PREFERENCE_TEMPERATURE,
-                "candidates_per_prompt": CANDIDATES_PER_PROMPT,
-                "max_preference_samples": args.max_preference_samples,
+        json.dump(
+            {
+                "seed": args.seed,
+                "generation": {
+                    **generation_settings,
+                    "temperature": PREFERENCE_TEMPERATURE,
+                    "candidates_per_prompt": CANDIDATES_PER_PROMPT,
+                    "max_preference_samples": args.max_preference_samples,
+                },
+                "scoring": "word_overlap_f1",
+                "beta": DPO_BETA,
+                "num_epochs": args.num_dpo_epochs,
+                "pairs": preference_pairs,
             },
-            "scoring": "word_overlap_f1",
-            "beta": DPO_BETA,
-            "num_epochs": args.num_dpo_epochs,
-            "pairs": preference_pairs,
-        }, f, indent=2, ensure_ascii=False)
+            f,
+            indent=2,
+            ensure_ascii=False,
+        )
     print(f"Saved {len(preference_pairs)} preference pairs to {preference_path}")
     if preference_pairs:
         print("\nSample preference pair")
@@ -479,12 +502,23 @@ def main():
 
     print("\nTraining the LoRA adapter with DPO")
     lora_model, dpo_train_time = train_dpo_model(
-        lora_model, preference_pairs, tokenizer, data_collator, args.max_length,
-        args.device, args.seed, args.num_dpo_epochs, DPO_BETA,
+        lora_model,
+        preference_pairs,
+        tokenizer,
+        data_collator,
+        args.max_length,
+        args.device,
+        args.seed,
+        args.num_dpo_epochs,
+        DPO_BETA,
     )
     dpo_trainable_params = num_trainable_parameters(lora_model)
-    dpo_adapter_path = os.path.join(args.output_dir, "trainer_lora_dpo", "lora_state_dict.pt")
-    save_lora_adapter(lora_model, dpo_adapter_path, args.model_path, lora_rank, 2 * lora_rank)
+    dpo_adapter_path = os.path.join(
+        args.output_dir, "trainer_lora_dpo", "lora_state_dict.pt"
+    )
+    save_lora_adapter(
+        lora_model, dpo_adapter_path, args.model_path, lora_rank, 2 * lora_rank
+    )
 
     lora_model, dpo_eval_loss, dpo_eval_time = evaluate_model(
         lora_model, "trainer_lora_dpo", "LoRA SFT + DPO"
@@ -493,7 +527,9 @@ def main():
     del lora_model
     clear_memory()
 
-    print(f"\nScoring {len(bertscore_examples)} held-out answers per model with BERTScore")
+    print(
+        f"\nScoring {len(bertscore_examples)} held-out answers per model with BERTScore"
+    )
     t0 = time.perf_counter()
     scoring_settings, bertscore_results = score_bertscore_answers(
         bertscore_examples, bertscore_answers, args.device
@@ -503,14 +539,19 @@ def main():
 
     bertscore_path = os.path.join(args.output_dir, "bertscore_evaluation.json")
     with open(bertscore_path, "w", encoding="utf-8") as f:
-        json.dump({
-            "seed": args.seed,
-            "generation": generation_settings,
-            "scoring": scoring_settings,
-            "scoring_time_seconds": bertscore_time,
-            "examples": bertscore_examples,
-            "models": bertscore_results,
-        }, f, indent=2, ensure_ascii=False)
+        json.dump(
+            {
+                "seed": args.seed,
+                "generation": generation_settings,
+                "scoring": scoring_settings,
+                "scoring_time_seconds": bertscore_time,
+                "examples": bertscore_examples,
+                "models": bertscore_results,
+            },
+            f,
+            indent=2,
+            ensure_ascii=False,
+        )
 
     # Summary Results
     print("\nResults")
