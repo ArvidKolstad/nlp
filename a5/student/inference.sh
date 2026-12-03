@@ -2,7 +2,7 @@
 #SBATCH --output=inference_%j.out
 #SBATCH --error=inference_%j.err
 #SBATCH --cpus-per-task=2
-#SBATCH --gres=gpu:L40s:1
+#SBATCH --gres=gpu:L4:1
 
 set -e
 IMAGE="${PA5_IMAGE:-../pa5.sif}"

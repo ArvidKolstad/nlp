@@ -3,9 +3,8 @@ import os
 import time
 
 import torch
-import torch.nn as nn
+from torch import nn
 from transformers import AutoModelForCausalLM, TrainingArguments
-
 from utils import make_trainer, num_trainable_parameters
 
 # Complete the four TODO[student] sections in assignment section 4.
@@ -25,7 +24,8 @@ class LoRA(nn.Module):
         # 1. Create bias-free A (in_features -> rank) and B (rank -> out_features).
         # 2. Match pretrained.weight device/dtype; initialize A ~ N(0, 0.01), B = 0.
         # 3. Store alpha / rank in self.scaling.
-        raise NotImplementedError("Initialize LoRA adapter weights (A, B) and scaling.")
+        torch.nn.Parameter(torch.zeros())
+        self.scaling = alpha / rank
 
     def forward(self, x):
         # TODO[student], section 4.2: combine the original projection and scaled update.
@@ -90,8 +90,14 @@ def save_lora_adapter(model, adapter_path, model_name_or_path, rank, alpha):
     config = model.config.to_dict()
     base_config = {}
     for key in (
-        "model_type", "hidden_size", "intermediate_size", "num_hidden_layers",
-        "num_attention_heads", "num_key_value_heads", "vocab_size", "tie_word_embeddings"
+        "model_type",
+        "hidden_size",
+        "intermediate_size",
+        "num_hidden_layers",
+        "num_attention_heads",
+        "num_key_value_heads",
+        "vocab_size",
+        "tie_word_embeddings",
     ):
         base_config[key] = config.get(key)
 
@@ -174,7 +180,10 @@ def make_lora_model(
     lora_train_time = time.perf_counter() - t0
 
     adapter_path = os.path.join(
-        output_dir, f"trainer_lora_{name}", f"finetuned_sft_lora_{name}.model", "lora_state_dict.pt"
+        output_dir,
+        f"trainer_lora_{name}",
+        f"finetuned_sft_lora_{name}.model",
+        "lora_state_dict.pt",
     )
     save_lora_adapter(lora_model, adapter_path, model_name_or_path, rank, alpha)
 
