@@ -13,7 +13,7 @@ def build_prompt(example, prompt_no_input, prompt_with_input):
 
     # TODO[student]: Choose and format the template; return prompt and answer.
 
-    if len(inp) == 0:
+    if len(inp.strip()) == 0:
         formated_template = prompt_no_input.format(instruction=instruction)
 
     else:
@@ -30,22 +30,32 @@ def tokenize_helper(batch, tokenizer, max_length):
     Follow the EOS/truncation and boundary convention in assignment.md, Step 1.2.
     """
     # TODO[student]: Tokenize, append EOS, truncate, and create response-only labels.
-    tokenized_prompt = tokenizer(batch["prompt"], add_special_tokens=False)
-    tokenized_answer = tokenizer(batch["answer"], add_special_tokens=False)
-
-    if tokenized_answer[-1] == tokenizer.eos_token:
-        tokenized_answer.pop(-1)
-
-    input_ids = (tokenized_prompt + tokenized_answer + [tokenizer.eos_token])[
-        :max_length
+    tokenized_prompt = tokenizer(batch["prompt"], add_special_tokens=False).data[
+        "input_ids"
     ]
-    labels = (
-        [-100 for _ in tokenized_prompt] + tokenized_answer + [tokenizer.eos_token]
-    )[:max_length]
+    tokenized_answer = tokenizer(batch["answer"], add_special_tokens=False).data[
+        "input_ids"
+    ]
+    if len(tokenized_prompt) + 1 > max_length:
+        input_ids = []
+        labels = []
+        attention_mask = []
+    else:
+        if tokenized_answer[-1] == tokenizer.eos_token_id:
+            tokenized_answer.pop(-1)
 
-    attention_mask = [1 for _ in input_ids]
+        input_ids = (tokenized_prompt + tokenized_answer + [tokenizer.eos_token_id])[
+            :max_length
+        ]
+        labels = (
+            [-100 for _ in tokenized_prompt]
+            + tokenized_answer
+            + [tokenizer.eos_token_id]
+        )[:max_length]
 
-    assert len(tokenized_prompt) == len(labels) == len(attention_mask)
+        attention_mask = [1 for _ in input_ids]
+
+    assert len(input_ids) == len(labels) == len(attention_mask)
     return {"input_ids": input_ids, "labels": labels, "attention_mask": attention_mask}
 
 
@@ -78,9 +88,9 @@ def create_data_collator(tokenizer):
             # TODO[student]: Preserve real values; append padding and return a stack.
             padded_x = []
             for x in x_list:
-                padded_x.append(
-                    torch.cat((x, torch.full(max_len - x.shape[0], pad_value)))
-                )
+                pad_length: int = max_len - x.shape[0]
+                pad = torch.cat((x, torch.full([pad_length], pad_value)))
+                padded_x.append(pad)
             return torch.stack(padded_x)
 
         # Provided: use a different padding value for each field.

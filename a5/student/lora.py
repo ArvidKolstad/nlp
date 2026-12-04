@@ -19,18 +19,31 @@ class LoRA(nn.Module):
         self.pretrained = pretrained
         self.rank = rank
         self.alpha = alpha
+        dtype = self.pretrained.weight.dtype
+        device = self.pretrained.weight.get_device()
+        self.A = (
+            torch.nn.Linear(pretrained.in_features, rank, bias=False)
+            .to(dtype)
+            .to(device)
+        )
+        self.B = (
+            torch.nn.Linear(rank, pretrained.out_features, bias=False)
+            .to(dtype)
+            .to(device)
+        )
 
         # TODO[student], section 4.1:
         # 1. Create bias-free A (in_features -> rank) and B (rank -> out_features).
         # 2. Match pretrained.weight device/dtype; initialize A ~ N(0, 0.01), B = 0.
         # 3. Store alpha / rank in self.scaling.
-        torch.nn.Parameter(torch.zeros())
+
+        torch.nn.init.normal_(self.A.weight, 0, 0.01).to(device)
+        torch.nn.init.zeros_(self.B.weight)
+
         self.scaling = alpha / rank
 
     def forward(self, x):
-        # TODO[student], section 4.2: combine the original projection and scaled update.
-        # Use ordinary module operations; gradients must pass through frozen layers.
-        raise NotImplementedError("Implement the LoRA forward pass.")
+        return self.scaling * self.B(self.A(x)) + self.pretrained(x)
 
 
 def extract_lora_targets(model):
@@ -41,7 +54,18 @@ def extract_lora_targets(model):
     For OLMo-2-0425-1B, there are 32 targets (two in each of 16 blocks).
     """
     # TODO[student], section 4.3: select and return the original query/value layers.
-    raise NotImplementedError("Select and return the target Linear layers.")
+    extracted_modules = {}
+    for name, module in model.named_modules():
+        splitted_string = name.split(".")
+        if (
+            (len(splitted_string) == 5)
+            and (splitted_string[3] == "self_attn")
+            and ((splitted_string[-1] == "q_proj") or (splitted_string[-1] == "v_proj"))
+        ):
+            extracted_modules[name] = module
+        else:
+            continue
+    return extracted_modules
 
 
 def apply_lora(model, rank=8, alpha=16):
@@ -49,12 +73,25 @@ def apply_lora(model, rank=8, alpha=16):
     for layer in model.modules():
         if isinstance(layer, LoRA):
             raise ValueError("LoRA has already been applied to this model.")
+
     # TODO[student], section 4.4:
     # 1. Freeze every existing parameter before adding adapters.
     # 2. Call extract_lora_targets(); reject an empty result.
     # 3. Wrap each selected layer with LoRA(layer, rank, alpha).
     # 4. Install the wrappers using replace_layers() and return the model.
-    raise NotImplementedError("Freeze the base model and apply LoRA adapters.")
+
+    for param in model.parameters():
+        param.requires_grad = False
+
+    old_layers = extract_lora_targets(model)
+    if not old_layers:
+        raise ValueError("No layers to apply LoRa to")
+
+    new_lora_layers = {}
+    for name, layer in old_layers.items():
+        new_lora_layers[name] = LoRA(layer, rank, alpha)
+    replace_layers(model, new_lora_layers)
+    return model
 
 
 def replace_layers(model, named_layers):

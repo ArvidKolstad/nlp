@@ -1,10 +1,9 @@
 import random
 import re
 
+import numpy as np
 import torch.nn.functional as F
-
 from utils import generate_response
-
 
 CANDIDATES_PER_PROMPT = 3
 PREFERENCE_TEMPERATURE = 0.8
@@ -32,7 +31,6 @@ def answer_overlap(answer, reference):
     return 2 * shared_words / total_words
 
 
-
 def build_preference_pairs(examples):
     """Turn sampled answers into chosen/rejected pairs for DPO."""
     # TODO[student], section 4.5:
@@ -43,7 +41,50 @@ def build_preference_pairs(examples):
     #    and skip the example if fewer than two answers remain or all scores tie.
     # 4. Keep the example fields except candidates. Add chosen, rejected,
     #    chosen_score, and rejected_score, then return the list of pairs.
-    raise NotImplementedError("Build the preference dataset from the candidate answers.")
+
+    test_candidates = [
+        [" ".join(candidate.split()).lower() for candidate in example["candidates"]]
+        for example in examples
+    ]
+    pairs = []
+
+    for idx, candidates in enumerate(test_candidates):
+        keep_candidates = []
+
+        if not candidates:
+            examples.pop(idx)
+            continue
+
+        for candidate in candidates:
+            is_duplicate = candidate not in keep_candidates
+            if is_duplicate:
+                keep_candidates.append(candidate)
+
+        if len(keep_candidates) > 2:
+            continue
+
+        scores = np.array(
+            [
+                answer_overlap(candidate, examples[idx]["reference"])
+                for candidate in keep_candidates
+            ]
+        )
+
+        if (scores[0] == scores).all():
+            continue
+
+        good_candidate = np.argmax(scores)
+        bad_candidate = np.argmin(scores)
+        pair = {
+            key: value for key, value in examples[idx].items() if key != "candidates"
+        }
+        pair["chosen"] = keep_candidates[good_candidate]
+        pair["rejected"] = keep_candidates[bad_candidate]
+        pair["chosen_score"] = scores[good_candidate]
+        pair["rejected_score"] = scores[bad_candidate]
+        pairs.append(pair)
+
+    return pairs
 
 
 def dpo_loss(chosen_logps, rejected_logps, ref_chosen_logps, ref_rejected_logps, beta):
@@ -53,9 +94,15 @@ def dpo_loss(chosen_logps, rejected_logps, ref_chosen_logps, ref_rejected_logps,
     # 2. Subtract the fixed reference gap from the current model's gap.
     # 3. Multiply by beta, apply the negative log-sigmoid, and average the batch.
     raise NotImplementedError("Compute the DPO loss from the four answer scores.")
+    policy_gap = chosen_logps - rejected_logps
+    ref_gap = ref_chosen_logps - ref_rejected_logps
+    margin = policy_gap - ref_gap
+    return -F.logsigmoid(margin * beta).mean()
 
 
-def sample_preference_candidates(model, tokenizer, train_examples, max_samples, seed, **generation_kwargs):
+def sample_preference_candidates(
+    model, tokenizer, train_examples, max_samples, seed, **generation_kwargs
+):
     """Generate candidate answers on a seeded subset of training prompts."""
     eligible = []
     for example_id, example in enumerate(train_examples):
@@ -67,11 +114,15 @@ def sample_preference_candidates(model, tokenizer, train_examples, max_samples, 
         )
         if answer_budget < 1:
             continue
-        reference_ids = tokenizer(" " + example["output"], add_special_tokens=False)["input_ids"]
+        reference_ids = tokenizer(" " + example["output"], add_special_tokens=False)[
+            "input_ids"
+        ]
         if 1 <= len(reference_ids) <= answer_budget:
             eligible.append((example_id, answer_budget))
 
-    print(f"DPO length filter: kept {len(eligible)}, excluded {len(train_examples) - len(eligible)}")
+    print(
+        f"DPO length filter: kept {len(eligible)}, excluded {len(train_examples) - len(eligible)}"
+    )
     selected = random.Random(seed).sample(eligible, min(max_samples, len(eligible)))
     examples = []
     for example_id, answer_budget in selected:
@@ -85,14 +136,18 @@ def sample_preference_candidates(model, tokenizer, train_examples, max_samples, 
         }
         candidates = []
         for _ in range(CANDIDATES_PER_PROMPT):
-            answer = generate_response(model, tokenizer, instruction, inp=inp, **settings)
+            answer = generate_response(
+                model, tokenizer, instruction, inp=inp, **settings
+            )
             candidates.append(answer)
-        examples.append({
-            "example_id": example_id,
-            "instruction": instruction,
-            "input": inp,
-            "prompt": example["prompt"],
-            "reference": example["output"],
-            "candidates": candidates,
-        })
+        examples.append(
+            {
+                "example_id": example_id,
+                "instruction": instruction,
+                "input": inp,
+                "prompt": example["prompt"],
+                "reference": example["output"],
+                "candidates": candidates,
+            }
+        )
     return examples
