@@ -50,17 +50,15 @@ def build_preference_pairs(examples):
 
     for idx, candidates in enumerate(test_candidates):
         keep_candidates = []
+        seen = []
 
-        if not candidates:
-            examples.pop(idx)
-            continue
+        for j, candidate in enumerate(candidates):
+            if not candidate or candidate in seen:
+                continue
+            seen.append(candidate)
+            keep_candidates.append(examples[idx]["candidates"][j])
 
-        for candidate in candidates:
-            is_duplicate = candidate not in keep_candidates
-            if is_duplicate:
-                keep_candidates.append(candidate)
-
-        if len(keep_candidates) > 2:
+        if len(keep_candidates) < 2:
             continue
 
         scores = np.array(
@@ -93,7 +91,6 @@ def dpo_loss(chosen_logps, rejected_logps, ref_chosen_logps, ref_rejected_logps,
     # 1. Subtract rejected from chosen for each model to get two score gaps.
     # 2. Subtract the fixed reference gap from the current model's gap.
     # 3. Multiply by beta, apply the negative log-sigmoid, and average the batch.
-    raise NotImplementedError("Compute the DPO loss from the four answer scores.")
     policy_gap = chosen_logps - rejected_logps
     ref_gap = ref_chosen_logps - ref_rejected_logps
     margin = policy_gap - ref_gap

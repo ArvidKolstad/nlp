@@ -20,7 +20,7 @@ class LoRA(nn.Module):
         self.rank = rank
         self.alpha = alpha
         dtype = self.pretrained.weight.dtype
-        device = self.pretrained.weight.get_device()
+        device = self.pretrained.weight.device
         self.A = (
             torch.nn.Linear(pretrained.in_features, rank, bias=False)
             .to(dtype)

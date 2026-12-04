@@ -33,27 +33,29 @@ def tokenize_helper(batch, tokenizer, max_length):
     tokenized_prompt = tokenizer(batch["prompt"], add_special_tokens=False).data[
         "input_ids"
     ]
-    tokenized_answer = tokenizer(batch["answer"], add_special_tokens=False).data[
+    tokenized_answer = tokenizer(" " + batch["answer"], add_special_tokens=False).data[
         "input_ids"
     ]
-    if len(tokenized_prompt) + 1 > max_length:
+    if (len(tokenized_prompt) + 1 > max_length) or (len(tokenized_prompt) == 0):
         input_ids = []
         labels = []
         attention_mask = []
-    else:
-        if tokenized_answer[-1] == tokenizer.eos_token_id:
-            tokenized_answer.pop(-1)
+        return {
+            "input_ids": input_ids,
+            "labels": labels,
+            "attention_mask": attention_mask,
+        }
+    if tokenized_answer[-1] == tokenizer.eos_token_id:
+        tokenized_answer.pop(-1)
 
-        input_ids = (tokenized_prompt + tokenized_answer + [tokenizer.eos_token_id])[
-            :max_length
-        ]
-        labels = (
-            [-100 for _ in tokenized_prompt]
-            + tokenized_answer
-            + [tokenizer.eos_token_id]
-        )[:max_length]
+    input_ids = (tokenized_prompt + tokenized_answer + [tokenizer.eos_token_id])[
+        :max_length
+    ]
+    labels = (
+        [-100 for _ in tokenized_prompt] + tokenized_answer + [tokenizer.eos_token_id]
+    )[:max_length]
 
-        attention_mask = [1 for _ in input_ids]
+    attention_mask = [1 for _ in input_ids]
 
     assert len(input_ids) == len(labels) == len(attention_mask)
     return {"input_ids": input_ids, "labels": labels, "attention_mask": attention_mask}
